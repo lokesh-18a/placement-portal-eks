@@ -1,0 +1,15 @@
+.git
+.github
+.venv
+venv
+**/__pycache__
+*.db
+.env
+.env.*
+frontend/uploads
+deploy
+k8s
+docs
+tests
+scripts
+*.md

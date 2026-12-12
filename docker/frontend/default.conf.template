@@ -1,0 +1,26 @@
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Nginx's own health endpoint for the frontend pod's probes
+    location = /nginx-health {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    # Everything the Flask API owns. Uploads are also served by the API, from the shared volume.
+    location ~ ^/(auth|admin|company|student|uploads|healthz|readyz)(/|$) {
+        proxy_pass http://${API_UPSTREAM};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 10m;
+        proxy_read_timeout 60s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

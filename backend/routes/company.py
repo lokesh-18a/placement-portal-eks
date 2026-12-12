@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify, session, current_app
+from backend.storage import upload_path
 from functools import wraps
 from datetime import datetime
 import pytz
@@ -526,9 +527,7 @@ def select_candidate(app_id):
         student = a.student
         position = a.position
         
-        static_folder = current_app.static_folder or os.path.join(os.getcwd(), 'frontend')
-        offers_dir = os.path.join(static_folder, 'uploads', 'offers')
-        os.makedirs(offers_dir, exist_ok=True)
+        offers_dir = upload_path('offers')
         
         filename = f"offer_letter_app_{a.id}.pdf"
         file_path = os.path.join(offers_dir, filename)

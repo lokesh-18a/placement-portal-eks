@@ -12,7 +12,12 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
     SQLite disables ON DELETE CASCADE on default
     This code enables ON DELETE CASCADE in SQLite
     Records with relationships get deleted when the parent record is deleted
+
+    PostgreSQL enforces foreign keys already and rejects PRAGMA, so only run it for SQLite.
     """
+    import sqlite3
+    if not isinstance(dbapi_connection, sqlite3.Connection):
+        return
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()

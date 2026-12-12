@@ -1,5 +1,8 @@
+import click
+import redis
 from werkzeug.security import generate_password_hash
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
+from sqlalchemy import text
 from backend.config import Config
 from backend.models import User
 from backend.models.database import db
@@ -7,10 +10,24 @@ from backend.extensions import mail, cache
 from backend.celery_app import celery_init_app
 from flask_compress import Compress
 
+
+def init_db(app):
+    """Create tables and the first admin. Safe to run more than once."""
+    with app.app_context():
+        db.create_all()
+        if not User.query.filter_by(role='ADMIN').first():
+            admin = User()
+            admin.email = app.config['ADMIN_EMAIL']
+            admin.password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'])
+            admin.role = 'ADMIN'
+            db.session.add(admin)
+            db.session.commit()
+
+
 def create_app():
     app = Flask(__name__, static_folder='frontend', static_url_path='')
     app.config.from_object(Config)
-    
+
     # Configure Celery dict mapping from config
     app.config.from_mapping(
         CELERY=dict(
@@ -19,17 +36,44 @@ def create_app():
             task_ignore_result=False,
         ),
     )
-    
+
     db.init_app(app)
     mail.init_app(app)
     cache.init_app(app)
     Compress(app)
-    celery_app = celery_init_app(app)
+    celery_init_app(app)
 
     @app.route('/')
     def index():
         return app.send_static_file('index.html')
 
+    @app.route('/uploads/<path:filename>')
+    def uploads(filename):
+        return send_from_directory(app.config['UPLOAD_DIR'], filename)
+
+    # Liveness: the process is up and can answer HTTP. No dependency checks here,
+    # otherwise a Postgres blip would make Kubernetes restart every API pod.
+    @app.route('/healthz')
+    def healthz():
+        return jsonify(status='ok'), 200
+
+    # Readiness: only take traffic when the database and Redis are reachable.
+    @app.route('/readyz')
+    def readyz():
+        checks = {}
+        try:
+            db.session.execute(text('SELECT 1'))
+            checks['database'] = 'ok'
+        except Exception as e:
+            db.session.rollback()
+            checks['database'] = f'error: {e.__class__.__name__}'
+        try:
+            redis.Redis.from_url(app.config['REDIS_URL'], socket_connect_timeout=2).ping()
+            checks['redis'] = 'ok'
+        except Exception as e:
+            checks['redis'] = f'error: {e.__class__.__name__}'
+        ok = all(v == 'ok' for v in checks.values())
+        return jsonify(status='ok' if ok else 'unavailable', checks=checks), (200 if ok else 503)
 
     from backend.routes import auth_bp, admin_bp, company_bp, student_bp
     app.register_blueprint(auth_bp)
@@ -45,18 +89,17 @@ def create_app():
             response.headers['Expires'] = '0'
         return response
 
-    with app.app_context():
-        
-        db.create_all()
-        if not User.query.filter_by(role='ADMIN').first():
-            admin = User()
-            admin.email = 'admin@institute.com'
-            admin.password_hash = generate_password_hash('admin')
-            admin.role = 'ADMIN'
-            db.session.add(admin)
-            db.session.commit()
+    @app.cli.command('init-db')
+    def init_db_command():
+        """Create tables and the admin user (run once per environment)."""
+        init_db(app)
+        click.echo('Database initialised.')
+
+    if app.config['AUTO_INIT_DB']:
+        init_db(app)
 
     return app
+
 
 app = create_app()
 

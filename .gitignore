@@ -218,5 +218,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Unit tests (local only)
-tests/
+
+
+
+# Local env and kube files
+.env.*
+!.env.example
+*.kubeconfig

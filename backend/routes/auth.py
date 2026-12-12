@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify, session, current_app
+from backend.storage import upload_path
 import os
 from werkzeug.security import generate_password_hash, check_password_hash
 from backend.models import User, Student, Company, Application, Drive, Position, db
@@ -58,9 +59,7 @@ def register_student():
         db.session.flush() # To get the new student ID
         
         if resume_file.filename != '' and resume_file.filename.lower().endswith('.pdf'):
-            static_folder = current_app.static_folder or os.path.join(os.getcwd(), 'frontend')
-            resumes_dir = os.path.join(static_folder, 'uploads', 'resumes')
-            os.makedirs(resumes_dir, exist_ok=True)
+            resumes_dir = upload_path('resumes')
             filename = f"resume_student_{new_student.id}.pdf"
             file_path = os.path.join(resumes_dir, filename)
             resume_file.save(file_path)

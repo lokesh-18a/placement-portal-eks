@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify, session, current_app
+from backend.storage import upload_path
 from functools import wraps
 from datetime import datetime
 import pytz
@@ -288,9 +289,7 @@ def upload_resume():
         
     try:
         # Setup uploads/resumes directory
-        static_folder = current_app.static_folder or os.path.join(os.getcwd(), 'frontend')
-        resumes_dir = os.path.join(static_folder, 'uploads', 'resumes')
-        os.makedirs(resumes_dir, exist_ok=True)
+        resumes_dir = upload_path('resumes')
         
         filename = f"resume_student_{student.id}.pdf"
         file_path = os.path.join(resumes_dir, filename)

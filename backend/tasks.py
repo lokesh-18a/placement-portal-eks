@@ -1,4 +1,5 @@
 from celery import shared_task
+from backend.storage import upload_path
 from backend.models import User, Company, Student, Drive, Position, Application, Placement, Interview, db
 from backend.extensions import mail
 from flask_mail import Message
@@ -204,9 +205,7 @@ def generate_monthly_company_reports():
     now = datetime.now(tz)
     month_name = now.strftime('%B %Y')
     
-    static_folder = current_app.static_folder or os.path.join(os.getcwd(), 'frontend')
-    reports_dir = os.path.join(static_folder, 'uploads', 'reports')
-    os.makedirs(reports_dir, exist_ok=True)
+    reports_dir = upload_path('reports')
     
     sent_count = 0
     for company in companies:
@@ -284,9 +283,7 @@ def generate_monthly_company_reports():
 @shared_task
 def export_application_history(user_id, role, email):
     csv_filename = f"export_{role.lower()}_{user_id}_{int(datetime.now().timestamp())}.csv"
-    static_folder = current_app.static_folder or os.path.join(os.getcwd(), 'frontend')
-    exports_dir = os.path.join(static_folder, 'uploads', 'exports')
-    os.makedirs(exports_dir, exist_ok=True)
+    exports_dir = upload_path('exports')
     
     file_path = os.path.join(exports_dir, csv_filename)
     
