@@ -214,6 +214,7 @@ def create_drive():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to create drive. Check your inputs.'}), 500
 
@@ -252,6 +253,7 @@ def get_company_drives():
             })
         return jsonify({'drives': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve drives.'}), 500
 
 @company_bp.route('/applications', methods=['GET'])
@@ -292,6 +294,7 @@ def get_company_applications():
             })
         return jsonify({'applications': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve applications.'}), 500
 
 @company_bp.route('/applications/<int:app_id>/status', methods=['PUT'])
@@ -338,6 +341,7 @@ def update_application_status(app_id):
         cache.delete('admin_dashboard')
         return jsonify({'message': f'Application status updated to {status}.'}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to update application status.'}), 500
 
@@ -413,6 +417,7 @@ def schedule_interview():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to schedule interview.'}), 500
 
@@ -439,6 +444,7 @@ def get_company_interviews():
             })
         return jsonify({'interviews': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve interviews.'}), 500
 
 @company_bp.route('/interviews/<int:interview_id>/complete', methods=['POST'])
@@ -463,6 +469,7 @@ def complete_interview(interview_id):
         db.session.commit()
         return jsonify({'message': 'Interview marked as completed.'}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to complete interview.'}), 500
 
@@ -566,6 +573,8 @@ def select_candidate(app_id):
         }), 201
         
     except Exception as e:
+        
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': f'Failed to select candidate: {str(e)}'}), 500
 
@@ -674,6 +683,7 @@ def edit_drive(drive_id):
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': f'Failed to update drive: {str(e)}'}), 500
 
@@ -699,6 +709,7 @@ def delete_drive(drive_id):
         cache.delete('student_drives')
         return jsonify({'message': 'Placement drive deleted successfully.'}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to delete placement drive.'}), 500
 
@@ -714,6 +725,7 @@ def export_data():
         task = export_application_history.delay(user_id, 'COMPANY', email)
         return jsonify({'message': 'Data export started.', 'task_id': task.id}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to trigger data export task.'}), 500
 
 @company_bp.route('/chart-data', methods=['GET'])
@@ -754,5 +766,6 @@ def get_chart_data():
             'position_popularity': position_popularity
         }), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         print(f"Error fetching company chart data: {e}")
         return jsonify({'error': 'Failed to fetch chart data'}), 500

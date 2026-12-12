@@ -1,0 +1,10 @@
+# Shared by the API and the worker. RWO works on a single-node kind cluster;
+# on EKS this needs either co-located pods or EFS (ReadWriteMany). See docs/JOURNAL.md.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 1Gi }

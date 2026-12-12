@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: worker }
+  template:
+    metadata:
+      labels: { app: worker }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      terminationGracePeriodSeconds: 60    # let Celery finish the current task on SIGTERM
+      initContainers:
+        # Start consuming only once the broker answers (see JOURNAL: worker hung after a startup race).
+        - name: wait-for-redis
+          image: redis:7-alpine
+          command: ["sh", "-c", "until redis-cli -h redis ping | grep -q PONG; do echo waiting for redis; sleep 2; done"]
+      containers:
+        - name: worker
+          image: placement-portal-api
+          command: ["celery", "-A", "celery_worker.celery", "worker", "--loglevel=info", "--concurrency=2"]
+          envFrom:
+            - configMapRef: { name: portal-config }
+            - secretRef: { name: portal-secret }
+          # A hung worker looks "Running" but consumes nothing; ping it over the broker instead.
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "celery -A celery_worker.celery inspect ping -d celery@$HOSTNAME --timeout 10"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: uploads, mountPath: /data/uploads }
+      volumes:
+        - name: uploads
+          persistentVolumeClaim: { claimName: uploads }
+---
+# Beat must run exactly once, or every scheduled email would be sent twice.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beat
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: beat }
+  template:
+    metadata:
+      labels: { app: beat }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: beat
+          image: placement-portal-api
+          command: ["celery", "-A", "celery_worker.celery", "beat", "--loglevel=info", "--schedule", "/tmp/celerybeat-schedule"]
+          envFrom:
+            - configMapRef: { name: portal-config }
+            - secretRef: { name: portal-secret }
+          resources:
+            requests: { cpu: 20m, memory: 128Mi }
+            limits: { memory: 256Mi }

@@ -50,7 +50,8 @@ def register_student():
         new_student.experience = data.get('experience', '')
         new_student.github_url = data.get('github_url')
         new_student.linkedin_url = data.get('linkedin_url')
-        new_student.portfolio_url = data.get('portfolio_url', '')
+        # Optional but UNIQUE: store NULL when blank, otherwise a second '' violates the constraint.
+        new_student.portfolio_url = data.get('portfolio_url') or None
         # Set a temporary path because it cannot be null
         new_student.resume_path = 'pending_upload.pdf'
         
@@ -73,6 +74,7 @@ def register_student():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'An error occurred during registration. Please check your inputs.'}), 500
 
@@ -122,6 +124,7 @@ def register_company():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'An error occurred during registration. Please check your inputs.'}), 500
 
@@ -272,7 +275,7 @@ def update_profile():
             if 'experience' in data: student.experience = data['experience']
             if 'github_url' in data: student.github_url = data['github_url']
             if 'linkedin_url' in data: student.linkedin_url = data['linkedin_url']
-            if 'portfolio_url' in data: student.portfolio_url = data['portfolio_url']
+            if 'portfolio_url' in data: student.portfolio_url = data['portfolio_url'] or None
 
         elif user.role == 'COMPANY':
             company = Company.query.filter_by(user_id=user.id).first()
@@ -293,6 +296,7 @@ def update_profile():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to update profile details'}), 500
 
@@ -307,6 +311,7 @@ def get_task_status(task_id):
         }
         return jsonify(result), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to check task status.'}), 500
 
 @auth_bp.route('/public-stats', methods=['GET'])
@@ -328,5 +333,6 @@ def get_public_stats():
             
         return jsonify(stats), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         print(f"Error fetching public stats: {e}")
         return jsonify({'error': 'Failed to fetch public stats'}), 500

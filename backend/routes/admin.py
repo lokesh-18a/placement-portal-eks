@@ -1,4 +1,4 @@
-from flask import Blueprint, request, jsonify, session
+from flask import Blueprint, request, jsonify, session, current_app
 from functools import wraps
 from backend.models import User, Student, Company, Drive, Position, Application, db
 from backend.extensions import cache
@@ -40,6 +40,7 @@ def get_stats():
             'pending_drives': pending_drives
         }), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve admin stats'}), 500
 
 @admin_bp.route('/companies', methods=['GET'])
@@ -73,6 +74,7 @@ def get_companies():
             })
         return jsonify({'companies': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve companies'}), 500
 
 @admin_bp.route('/companies/<int:company_id>/status', methods=['PUT'])
@@ -94,6 +96,7 @@ def update_company_status(company_id):
         cache.clear()
         return jsonify({'message': f'Company {status.lower()} successfully.'}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to update company status'}), 500
 
@@ -114,6 +117,7 @@ def toggle_company_blacklist(company_id):
         action = 'blacklisted' if company.is_blacklisted else 'removed from blacklist'
         return jsonify({'message': f'Company successfully {action}'}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to update blacklist status'}), 500
 
@@ -152,6 +156,7 @@ def get_students():
             })
         return jsonify({'students': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve students'}), 500
 
 @admin_bp.route('/students/<int:student_id>/blacklist', methods=['PUT'])
@@ -171,6 +176,7 @@ def toggle_student_blacklist(student_id):
         action = 'blacklisted' if student.is_blacklisted else 'removed from blacklist'
         return jsonify({'message': f'Student successfully {action}'}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to update blacklist status'}), 500
 
@@ -192,6 +198,7 @@ def get_drives():
             })
         return jsonify({'drives': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve placement drives'}), 500
 
 @admin_bp.route('/drives/<int:drive_id>/status', methods=['PUT'])
@@ -213,6 +220,7 @@ def update_drive_status(drive_id):
         cache.clear()
         return jsonify({'message': f'Drive status updated to {status}'}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to update drive status'}), 500
 
@@ -234,6 +242,7 @@ def get_applications():
             })
         return jsonify({'applications': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve applications'}), 500
 
 @admin_bp.route('/reports/trigger', methods=['POST'])
@@ -243,6 +252,7 @@ def generate_reports():
         task = generate_monthly_company_reports.delay()
         return jsonify({'message': 'Monthly reports generation triggered.', 'task_id': task.id}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to trigger report generation task.'}), 500
 
 @admin_bp.route('/chart-data', methods=['GET'])
@@ -285,5 +295,6 @@ def get_admin_chart_data():
             }
         }), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         print(f"Error generating admin chart data: {e}")
         return jsonify({'error': 'Failed to fetch chart data'}), 500

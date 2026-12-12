@@ -34,3 +34,19 @@ def test_uploads_served_from_upload_dir(client):
 def test_admin_seeded_and_login_works(client):
     r = client.post('/auth/login', json={'email': 'admin@institute.com', 'password': 'admin'})
     assert r.status_code == 200, r.get_json()
+
+
+def _register_student(client, n):
+    from io import BytesIO
+    return client.post('/auth/register/student', content_type='multipart/form-data', data={
+        'email': f's{n}@example.com', 'password': 'x', 'full_name': f'S {n}', 'branch': 'CSE',
+        'cgpa': '8', 'grad_year': '2027', 'phone': f'90000000{n:02d}', 'skills': 'py',
+        'github_url': f'https://github.com/s{n}', 'linkedin_url': f'https://www.linkedin.com/in/s{n}',
+        'resume': (BytesIO(b'%PDF-1.4'), 'r.pdf')})
+
+
+def test_two_students_without_portfolio_can_register(client):
+    # Regression: portfolio_url is optional but UNIQUE; '' for both used to collide.
+    r1, r2 = _register_student(client, 1), _register_student(client, 2)
+    assert r1.status_code == 201, r1.get_json()
+    assert r2.status_code == 201, r2.get_json()

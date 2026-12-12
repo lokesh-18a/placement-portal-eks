@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-config
+data:
+  REDIS_URL: redis://redis:6379/0
+  UPLOAD_DIR: /data/uploads
+  AUTO_INIT_DB: "false"
+  MAIL_SERVER: mailpit
+  MAIL_PORT: "1025"
+  MAIL_USE_TLS: "false"
+  MAIL_DEFAULT_SENDER: noreply@placement-portal.local
+  POSTGRES_DB: portal
+  POSTGRES_USER: portal

@@ -1,0 +1,32 @@
+# eksctl ClusterConfig. scripts/up.sh substitutes CLUSTER_NAME and AWS_REGION.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: CLUSTER_NAME
+  region: AWS_REGION
+  tags: { project: placement-portal-eks }
+
+iam:
+  withOIDC: true            # needed for IRSA: EBS CSI driver, LB controller
+
+vpc:
+  nat:
+    gateway: Disable        # no NAT gateway (~$1.1/day saved); nodes live in public subnets
+
+managedNodeGroups:
+  - name: ng-1
+    instanceType: t3.medium # 17 pods per node with the VPC CNI; t3.small (11) is too tight
+    desiredCapacity: 2
+    minSize: 1
+    maxSize: 3
+    volumeSize: 20
+    privateNetworking: false
+    labels: { role: general }
+
+addons:
+  - name: vpc-cni
+  - name: coredns
+  - name: kube-proxy
+  - name: aws-ebs-csi-driver   # dynamic EBS volumes for the Postgres PVC
+    wellKnownPolicies:
+      ebsCSIController: true

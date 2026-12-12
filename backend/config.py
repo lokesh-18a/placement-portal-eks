@@ -35,7 +35,7 @@ class Config:
     REDIS_URL = os.environ.get('REDIS_URL', 'redis://localhost:6379/0')
     CELERY_BROKER_URL = REDIS_URL
     CELERY_RESULT_BACKEND = REDIS_URL
-    CACHE_TYPE = "RedisCache"
+    CACHE_TYPE = os.environ.get("CACHE_TYPE", "RedisCache")  # SimpleCache in unit tests
     CACHE_REDIS_URL = REDIS_URL
 
     # Uploaded resumes, generated offer letters, CSV exports and reports.

@@ -12,6 +12,10 @@ def client(tmp_path, monkeypatch):
     # Nothing listens here, so Redis checks fail fast.
     monkeypatch.setenv('REDIS_URL', 'redis://127.0.0.1:1/0')
     monkeypatch.setenv('AUTO_INIT_DB', 'true')
+    monkeypatch.setenv('CACHE_TYPE', 'SimpleCache')  # in-process; /readyz still checks real Redis
+    # Pin values that a developer's .env (loaded by python-dotenv) would otherwise override.
+    monkeypatch.setenv('ADMIN_EMAIL', 'admin@institute.com')
+    monkeypatch.setenv('ADMIN_PASSWORD', 'admin')
     import importlib
     import backend.config
     importlib.reload(backend.config)

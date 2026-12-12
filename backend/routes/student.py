@@ -83,6 +83,7 @@ def get_student_drives():
             })
         return jsonify({'drives': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve placement drives.'}), 500
 
 @student_bp.route('/apply', methods=['POST'])
@@ -143,6 +144,7 @@ def apply_to_position():
         cache.delete('admin_dashboard')
         return jsonify({'message': 'Application submitted successfully.', 'application_id': new_app.id}), 201
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to submit application.'}), 500
 
@@ -185,6 +187,7 @@ def get_student_applications():
             })
         return jsonify({'applications': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve applications.'}), 500
 
 @student_bp.route('/interviews', methods=['GET'])
@@ -209,6 +212,7 @@ def get_student_interviews():
             })
         return jsonify({'interviews': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve interviews.'}), 500
 
 @student_bp.route('/placements', methods=['GET'])
@@ -234,6 +238,7 @@ def get_student_placements():
             })
         return jsonify({'placements': result}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to retrieve placements.'}), 500
 
 @student_bp.route('/placements/<int:placement_id>/status', methods=['PUT'])
@@ -270,6 +275,7 @@ def update_placement_status(placement_id):
         cache.delete('admin_dashboard')
         return jsonify({'message': f'Placement offer successfully {status.lower()}.', 'status': p.status}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to update placement status.'}), 500
 
@@ -302,6 +308,7 @@ def upload_resume():
         
         return jsonify({'message': 'Resume uploaded successfully.', 'resume_url': web_path}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         db.session.rollback()
         return jsonify({'error': 'Failed to save resume file.'}), 500
 
@@ -316,6 +323,7 @@ def export_data():
         task = export_application_history.delay(user_id, 'STUDENT', email)
         return jsonify({'message': 'Data export started.', 'task_id': task.id}), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         return jsonify({'error': 'Failed to trigger data export task.'}), 500
 
 @student_bp.route('/chart-data', methods=['GET'])
@@ -371,5 +379,6 @@ def get_chart_data():
             'company_acceptance': acceptance_rates
         }), 200
     except Exception as e:
+        current_app.logger.exception('Unhandled error in %s %s', request.method, request.path)
         print(f"Error fetching student chart data: {e}")
         return jsonify({'error': 'Failed to fetch chart data'}), 500
