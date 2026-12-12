@@ -6,6 +6,7 @@ x-app: &app
   env_file: ${ENV_FILE:-.env}
   environment:
     POSTGRES_HOST: postgres   # app builds the DB URL from POSTGRES_* in .env (password URL-encoded)
+    TRUSTED_PROXY_HOPS: "1"   # Nginx in front of the API
     REDIS_URL: redis://redis:6379/0
     UPLOAD_DIR: /data/uploads
   volumes:

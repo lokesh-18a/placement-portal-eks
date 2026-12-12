@@ -18,7 +18,7 @@ ENV_FILE="${ENV_FILE:-.env}"
 
 # KEY=value lines only, Windows line endings stripped, last definition wins.
 TMP_ENV="$(mktemp)"; trap 'rm -f "$TMP_ENV"' EXIT
-grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE" | tr -d '\r' | grep -v '^DATABASE_URL=' > "$TMP_ENV"
+grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE" | tr -d '\r' | grep -v -E '^(DATABASE_URL|GRAFANA_[A-Z_]*)=' > "$TMP_ENV"   # Grafana's lives in its own namespace
 get() { grep -E "^$1=" "$TMP_ENV" | tail -1 | cut -d= -f2-; }
 
 missing=()

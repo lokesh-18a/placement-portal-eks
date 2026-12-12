@@ -1,5 +1,6 @@
 from flask import Blueprint, request, jsonify, session, current_app
 from backend.storage import upload_path
+from backend.security import admin_network_allowed
 import os
 from werkzeug.security import generate_password_hash, check_password_hash
 from backend.models import User, Student, Company, Application, Drive, Position, db
@@ -138,6 +139,9 @@ def login():
         return jsonify({'error': 'Email and password are required'}), 400
 
     user = User.query.filter_by(email=email).first()
+    # Checked before the password, so a refused network learns nothing about the password.
+    if user and user.role == 'ADMIN' and not admin_network_allowed():
+        return jsonify({'error': 'Admin sign-in is restricted to approved networks.'}), 403
     if not user or not check_password_hash(user.password_hash, password):
         return jsonify({'error': 'Invalid email or password'}), 401
 

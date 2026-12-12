@@ -2,10 +2,10 @@
 image:
   api:
     repository: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-api
-    tag: "215c213"
+    tag: "ff8955f"
   frontend:
     repository: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-frontend
-    tag: "215c213"
+    tag: "ff8955f"
 
 postgres:
   storageClass: gp3

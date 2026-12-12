@@ -2,7 +2,9 @@ import os
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
-load_dotenv()
+# Tests set SKIP_DOTENV=1 so a developer's real .env can never change test behaviour.
+if os.environ.get('SKIP_DOTENV') != '1':
+    load_dotenv()
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -58,9 +60,14 @@ class Config:
     # In Kubernetes this is a shared volume mounted by the API and the worker.
     UPLOAD_DIR = os.environ.get('UPLOAD_DIR', os.path.join(PROJECT_ROOT, 'frontend', 'uploads'))
 
-    # First admin account, created by `flask init-db`
+    # First admin account, created by `flask init-db`. No default password on purpose: without
+    # ADMIN_PASSWORD no admin is created, so a fresh deployment never has guessable credentials.
     ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@institute.com')
-    ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', 'admin')
+    ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD') or None
+    # Admin sign-in only from these IPs/CIDRs (comma-separated); empty = no restriction.
+    ADMIN_ALLOWED_IPS = os.environ.get('ADMIN_ALLOWED_IPS', '')
+    # Reverse proxies in front of the API that append X-Forwarded-For (ALB or Nginx = 1).
+    TRUSTED_PROXY_HOPS = int(os.environ.get('TRUSTED_PROXY_HOPS', '0'))
 
     # Local dev convenience: create tables on start-up. Off in containers, where a
     # one-off init job does it so several replicas don't race on CREATE TABLE.

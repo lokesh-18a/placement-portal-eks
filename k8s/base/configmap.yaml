@@ -6,6 +6,7 @@ data:
   REDIS_URL: redis://redis:6379/0
   UPLOAD_DIR: /data/uploads
   AUTO_INIT_DB: "false"
+  TRUSTED_PROXY_HOPS: "1"   # ALB (EKS) or Nginx (kind) appends the client IP
   MAIL_SERVER: mailpit
   MAIL_PORT: "1025"
   MAIL_USE_TLS: "false"

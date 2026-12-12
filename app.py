@@ -4,12 +4,14 @@ import redis
 from werkzeug.security import generate_password_hash
 from flask import Flask, jsonify, request, send_from_directory
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from backend.config import Config
 from backend.models import User
 from backend.models.database import db
 from backend.extensions import mail, cache
 from backend.celery_app import celery_init_app
 from flask_compress import Compress
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 
 INIT_DB_LOCK_ID = 727001  # any constant; identifies this app's schema-init lock in Postgres
@@ -20,7 +22,7 @@ def init_db(app):
 
     Every API pod runs this as an init container. On PostgreSQL a session-level advisory lock
     serialises them, so two replicas starting together can't both try CREATE TABLE or both
-    insert an admin. SQLite (local dev, tests) has a single writer anyway.
+    insert an admin. SQLite has no such lock, so the admin insert also tolerates losing a race.
     """
     with app.app_context():
         is_postgres = db.engine.dialect.name == 'postgresql'
@@ -30,12 +32,20 @@ def init_db(app):
             try:
                 db.create_all()
                 if not User.query.filter_by(role='ADMIN').first():
+                    if not app.config['ADMIN_PASSWORD']:
+                        app.logger.warning('ADMIN_PASSWORD is not set: no admin account created')
+                        return
                     admin = User()
                     admin.email = app.config['ADMIN_EMAIL']
                     admin.password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'])
                     admin.role = 'ADMIN'
                     db.session.add(admin)
-                    db.session.commit()
+                    try:
+                        db.session.commit()
+                    except IntegrityError:
+                        # Another process (e.g. a second gunicorn worker with AUTO_INIT_DB on SQLite,
+                        # where there is no advisory lock) created it first. That's the outcome we want.
+                        db.session.rollback()
             finally:
                 if is_postgres:
                     lock_conn.execute(text('SELECT pg_advisory_unlock(:id)'), {'id': INIT_DB_LOCK_ID})
@@ -53,6 +63,17 @@ def create_app():
             task_ignore_result=False,
         ),
     )
+
+    # Behind the ALB (or Nginx locally) the client address arrives in X-Forwarded-For.
+    hops = app.config['TRUSTED_PROXY_HOPS']
+    if hops:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops)
+
+    # Prometheus metrics: only under gunicorn, whose config sets PROMETHEUS_MULTIPROC_DIR and serves
+    # /metrics on a separate port (9100) that the public Ingress never routes to.
+    if os.environ.get('PROMETHEUS_MULTIPROC_DIR'):
+        from prometheus_flask_exporter.multiprocess import GunicornPrometheusMetrics
+        GunicornPrometheusMetrics(app, group_by='url_rule', excluded_paths=['/healthz', '/readyz', '/uploads'])
 
     db.init_app(app)
     mail.init_app(app)
@@ -124,12 +145,26 @@ def create_app():
         init-db only creates the admin when none exists, so changing the password in .env
         has no effect on its own; scripts/create-secret.sh runs this after updating the secret.
         """
+        if not app.config['ADMIN_PASSWORD']:
+            raise click.ClickException('ADMIN_PASSWORD is not set')
         init_db(app)  # makes sure tables and an admin exist
         admin = User.query.filter_by(role='ADMIN').order_by(User.id).first()
         admin.email = app.config['ADMIN_EMAIL']
         admin.password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'])
         db.session.commit()
         click.echo(f'Admin credentials updated for {admin.email}.')
+
+    @app.cli.command('purge-test-data')
+    def purge_test_data_command():
+        """Delete accounts created by scripts/smoke_test.py, and their files."""
+        from backend.demo import purge_test_data
+        click.echo(f'Removed smoke-test data: {purge_test_data()}')
+
+    @app.cli.command('seed-demo-data')
+    def seed_demo_data_command():
+        """Create the neatly named demo dataset (idempotent)."""
+        from backend.demo import seed_demo_data
+        click.echo(f'Demo data created: {seed_demo_data()}')
 
     if app.config['AUTO_INIT_DB']:
         init_db(app)

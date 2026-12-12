@@ -1,5 +1,6 @@
 from flask import Blueprint, request, jsonify, session, current_app
 from functools import wraps
+from backend.security import admin_network_allowed
 from backend.models import User, Student, Company, Drive, Position, Application, db
 from backend.extensions import cache
 from backend.tasks import generate_monthly_company_reports
@@ -12,6 +13,8 @@ def admin_required(f):
     def decorated_function(*args, **kwargs):
         if session.get('role') != 'ADMIN':
             return jsonify({'error': 'Unauthorized. Admin access required.'}), 403
+        if not admin_network_allowed():
+            return jsonify({'error': 'Admin access is restricted to approved networks.'}), 403
         return f(*args, **kwargs)
     return decorated_function
 

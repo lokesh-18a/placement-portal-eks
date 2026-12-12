@@ -12,8 +12,9 @@ command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 1; }
 
 cp .env.example .env
 sed -i -e "s/^SECRET_KEY=$/SECRET_KEY=$(openssl rand -hex 32)/" \
-       -e "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+       -e "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
+       -e "s/^GRAFANA_ADMIN_PASSWORD=$/GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)/" .env
 chmod 600 .env 2>/dev/null || true
 
-echo "Created .env with a random SECRET_KEY and POSTGRES_PASSWORD."
-echo "Now open .env and set ADMIN_PASSWORD (and real SMTP settings if you want real email)."
+echo "Created .env with a random SECRET_KEY, POSTGRES_PASSWORD and GRAFANA_ADMIN_PASSWORD."
+echo "Now open .env and set ADMIN_PASSWORD and ADMIN_ALLOWED_IPS (and real SMTP settings if you want real email)."
