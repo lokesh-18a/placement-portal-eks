@@ -3,9 +3,9 @@ name: placement-portal
 x-app: &app
   image: placement-portal-api:local
   build: .
-  env_file: .env
+  env_file: ${ENV_FILE:-.env}
   environment:
-    DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    POSTGRES_HOST: postgres   # app builds the DB URL from POSTGRES_* in .env (password URL-encoded)
     REDIS_URL: redis://redis:6379/0
     UPLOAD_DIR: /data/uploads
   volumes:

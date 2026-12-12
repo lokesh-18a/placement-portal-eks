@@ -3,6 +3,7 @@
 source "$(dirname "$0")/common.sh"
 need docker kind kubectl
 cd "$(dirname "$0")/.."
+[[ -f .env ]] || { echo "error: no .env; run: bash scripts/init-env.sh" >&2; exit 1; }
 
 if ! kind get clusters | grep -qx portal; then
   log "Creating kind cluster"

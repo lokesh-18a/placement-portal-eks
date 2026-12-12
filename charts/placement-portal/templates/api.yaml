@@ -46,8 +46,8 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports: [{ containerPort: 8000, name: http }]
           {{- include "portal.env" . | nindent 10 }}
-          # Timeouts sized for CPU saturation (see JOURNAL, HPA load test): with the 1 s default,
-          # busy-but-healthy pods failed readiness and one was killed by liveness mid-load.
+          # Timeouts sized for CPU saturation: with the 1 s default, busy-but-healthy pods
+          # failed readiness under load and liveness restarted them.
           readinessProbe:
             httpGet: { path: {{ .Values.api.readinessPath }}, port: http }
             periodSeconds: 5

@@ -225,3 +225,6 @@ __marimo__/
 .env.*
 !.env.example
 *.kubeconfig
+
+# Personal notes (build journal, evidence, screenshots) stay local
+docs/

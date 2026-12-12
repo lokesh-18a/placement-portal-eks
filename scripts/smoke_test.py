@@ -8,7 +8,7 @@ the Celery worker (CSV export + emails through Redis) and the shared uploads vol
   -> student registers with a resume -> applies -> shortlisted -> interview -> completed
   -> selected (offer-letter PDF) -> student exports history (Celery task) -> files downloadable
 
-Usage: python scripts/smoke_test.py --url http://localhost:8080 --admin-password <pw>
+Usage: python scripts/smoke_test.py --url http://localhost:8080   (admin login read from .env)
 Exit code 0 = every step passed.
 """
 import argparse
@@ -75,12 +75,31 @@ def check(name, cond, detail=''):
         sys.exit(1)
 
 
+def _from_env_file(key, path='.env'):
+    """Read KEY from the environment or .env, so passwords stay off the command line."""
+    import os
+    if os.environ.get(key):
+        return os.environ[key]
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                k, sep, v = line.strip().partition('=')
+                if sep and k == key:
+                    value = v
+        return value
+    except (OSError, NameError):
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--url', default='http://localhost:8080')
-    ap.add_argument('--admin-email', default='admin@institute.com')
-    ap.add_argument('--admin-password', required=True)
+    ap.add_argument('--admin-email', default=_from_env_file('ADMIN_EMAIL') or 'admin@institute.com')
+    ap.add_argument('--admin-password', default=_from_env_file('ADMIN_PASSWORD'),
+                    help='default: ADMIN_PASSWORD from the environment or .env')
     args = ap.parse_args()
+    if not args.admin_password:
+        ap.error('no admin password: set ADMIN_PASSWORD in .env or pass --admin-password')
 
     run = uuid.uuid4().hex[:6]
     now = datetime.now()

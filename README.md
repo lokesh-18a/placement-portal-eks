@@ -8,8 +8,18 @@ The app itself comes from my [placement-portal](https://github.com/24f1001129/pl
 course project. This repo is about running it in production-like conditions: containers, Kubernetes,
 CI/CD and the problems that came up along the way.
 
-> **Build journal:** [docs/JOURNAL.md](docs/JOURNAL.md) records every problem I hit (symptom, cause,
-> fix, how I verified it) and why I chose what I chose.
+## Results
+
+| What | Outcome |
+| --- | --- |
+| End-to-end smoke test (26 checks) | Passes on compose, kind, EKS LoadBalancer and EKS ALB Ingress |
+| GitOps release | Push → CI → ECR → tag commit → Argo CD → running pods in ~3.5 min, no `kubectl` |
+| Rollback rehearsal | Bad readiness check shipped on purpose: rollout stalled, **0 user impact** (smoke test 26/26 during it), `git revert` → healthy in **2 min** |
+| Deliberate outage drill | Wrong Redis hostname found via logs → env → CoreDNS lookups; fixed in 2 min, then hardened so the same mistake now stalls instead of shipping |
+| Postgres pod deleted | Back in 7 s on the same EBS gp3 volume, data identical, API pods only went unready (0 restarts) |
+| HPA under CPU load | 2 → 5 replicas in 30 s. Probe timeouts tuned after the first test: errors **227 → 0**, liveness kills **1 → 0**, p95 steadied at ~3 s |
+| Image scanning | Trivy gate on fixable HIGH/CRITICAL; both images at 0 after moving Nginx to mainline + OS upgrades at build |
+| Real bugs found in the original app | Duplicate empty `portfolio_url` broke every second registration; 37 `except` blocks swallowed errors without logging; concurrent `create_all()` crashed 3 of 6 pods |
 
 ## Architecture
 
@@ -60,32 +70,60 @@ GitHub Actions never talks to the cluster: it pushes images and commits the new 
   "consuming" (I hit exactly that on the first kind deploy).
 - **Beat:** exactly one replica, `Recreate` strategy, so scheduled emails are never sent twice.
 - **Uploads:** one `UPLOAD_DIR` volume shared by API and worker. On EBS (ReadWriteOnce) they're
-  co-located by pod affinity; EFS or S3 is the production answer (see journal).
+  co-located by pod affinity. The load test showed the cost: all API replicas share one node, so
+  scaling out adds pods but not CPU. Moving files to S3 (or EFS) is the first production change.
+- **Probes sized for load:** readiness 3 s timeout, liveness 5 s × 6. With 1 s defaults, the probes
+  pulled healthy-but-busy pods out of rotation and restarted one mid-load test.
 - **Supply chain:** images tagged by commit SHA, scanned with Trivy (fixable HIGH/CRITICAL blocks the
   release), pushed through a GitHub OIDC role restricted to `main` of this repo, with no stored AWS keys.
 - **Cost:** 2 × t3.medium, no NAT gateway, gp3 volumes, everything torn down by `scripts/down.sh`.
+
+## Configuration
+
+All secrets and per-environment settings live in one git-ignored `.env` file
+(template: [.env.example](.env.example)). The same file drives local compose and the Kubernetes
+Secret, so there is one source of truth and nothing secret is ever committed.
+
+```bash
+bash scripts/init-env.sh     # creates .env with a random SECRET_KEY and POSTGRES_PASSWORD
+# then edit .env: set ADMIN_PASSWORD, and real SMTP settings if you want real email
+```
+
+`scripts/create-secret.sh` turns `.env` into the `portal-secret` Secret. It is safe to re-run after
+any change: it rotates the live Postgres password (`ALTER USER`) when `POSTGRES_PASSWORD` changes,
+restarts the pods that read the Secret, and applies `ADMIN_EMAIL`/`ADMIN_PASSWORD` to the existing
+admin (`flask set-admin-password`).
 
 ## Run it
 
 **Local (compose):**
 ```bash
-cp .env.example .env        # set passwords
 docker compose up -d --build
-python scripts/smoke_test.py --url http://localhost:8080 --admin-password <ADMIN_PASSWORD>
-# Mail inbox: http://localhost:8025
+python scripts/smoke_test.py --url http://localhost:8080   # admin login read from .env
+# Mail inbox (Mailpit): http://localhost:8025
 ```
 
-**Local Kubernetes (kind):** `ADMIN_PASSWORD=... bash scripts/kind-up.sh` → http://localhost:8080
+**Local Kubernetes (kind):** `bash scripts/kind-up.sh` → http://localhost:8080
 
 **EKS:**
 ```bash
 bash scripts/up.sh                 # cluster, ~20 min
 bash scripts/install-addons.sh     # ALB controller + Argo CD
-bash scripts/create-secret.sh      # app secret (never in Git)
+bash scripts/create-secret.sh      # .env -> portal-secret
 kubectl apply -f deploy/argocd/application.yaml
 ```
 
 **Teardown (stops all charges):** `bash scripts/down.sh`
+
+**Tests:** `pip install -r requirements.txt && pytest -q && ruff check .`
+
+## What I'd change for production
+
+1. Uploads to S3 (presigned URLs), so API pods can spread across nodes and AZs; then add a cluster autoscaler.
+2. Managed Postgres (RDS Multi-AZ) and ElastiCache instead of single in-cluster pods.
+3. HTTPS: ACM certificate on the ALB, HTTP → HTTPS redirect.
+4. Private subnets + NAT for nodes; Argo CD webhook instead of 3-minute polling.
+5. Metrics and an SLO (kube-prometheus-stack, alert on queue depth and `/api` error rate): stage 4.
 
 ## Smoke test
 

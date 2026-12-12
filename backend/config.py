@@ -1,4 +1,5 @@
 import os
+from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -11,14 +12,29 @@ def _bool(name, default='false'):
     return os.environ.get(name, default).lower() in ('true', 'on', '1', 'yes')
 
 
+def _database_url():
+    """DATABASE_URL wins if set. Otherwise build a PostgreSQL URL from the POSTGRES_* settings
+    (POSTGRES_HOST is set by docker compose / the Kubernetes ConfigMap), URL-encoding the
+    credentials so passwords with @ : / etc. work. With neither, fall back to local SQLite."""
+    if os.environ.get('DATABASE_URL'):
+        return os.environ['DATABASE_URL']
+    host = os.environ.get('POSTGRES_HOST')
+    if host:
+        user = quote_plus(os.environ.get('POSTGRES_USER', 'portal'))
+        password = quote_plus(os.environ.get('POSTGRES_PASSWORD', ''))
+        port = os.environ.get('POSTGRES_PORT', '5432')
+        db = os.environ.get('POSTGRES_DB', 'portal')
+        return f'postgresql+psycopg2://{user}:{password}@{host}:{port}/{db}'
+    return 'sqlite:///' + os.path.join(BASE_DIR, 'placement_portal.db')
+
+
 class Config:
     # Every setting comes from the environment so the same image runs on a laptop,
     # in docker compose and in Kubernetes (ConfigMap + Secret).
     SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-only-change-me')
 
     # PostgreSQL in containers; SQLite stays as the zero-setup default for local runs.
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
-        'DATABASE_URL', 'sqlite:///' + os.path.join(BASE_DIR, 'placement_portal.db'))
+    SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     # Drop dead connections (e.g. after a Postgres pod restart) instead of failing a request.
     SQLALCHEMY_ENGINE_OPTIONS = {'pool_pre_ping': True}

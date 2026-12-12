@@ -1,3 +1,4 @@
+import os
 import click
 import redis
 from werkzeug.security import generate_password_hash
@@ -88,6 +89,11 @@ def create_app():
             checks['redis'] = 'ok'
         except Exception as e:
             checks['redis'] = f'error: {e.__class__.__name__}'
+        # Uploads volume must be mounted and writable (resumes, offer letters, exports).
+        # Always read the path from config: a hard-coded path drifts from the real mount.
+        upload_dir = app.config['UPLOAD_DIR']
+        checks['uploads'] = 'ok' if os.path.isdir(upload_dir) and os.access(upload_dir, os.W_OK) \
+            else 'error: not writable'
         ok = all(v == 'ok' for v in checks.values())
         return jsonify(status='ok' if ok else 'unavailable', checks=checks), (200 if ok else 503)
 
@@ -110,6 +116,20 @@ def create_app():
         """Create tables and the admin user (run once per environment)."""
         init_db(app)
         click.echo('Database initialised.')
+
+    @app.cli.command('set-admin-password')
+    def set_admin_password_command():
+        """Apply ADMIN_EMAIL / ADMIN_PASSWORD from the environment to the existing admin.
+
+        init-db only creates the admin when none exists, so changing the password in .env
+        has no effect on its own; scripts/create-secret.sh runs this after updating the secret.
+        """
+        init_db(app)  # makes sure tables and an admin exist
+        admin = User.query.filter_by(role='ADMIN').order_by(User.id).first()
+        admin.email = app.config['ADMIN_EMAIL']
+        admin.password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'])
+        db.session.commit()
+        click.echo(f'Admin credentials updated for {admin.email}.')
 
     if app.config['AUTO_INIT_DB']:
         init_db(app)

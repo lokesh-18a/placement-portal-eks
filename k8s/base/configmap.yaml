@@ -10,5 +10,6 @@ data:
   MAIL_PORT: "1025"
   MAIL_USE_TLS: "false"
   MAIL_DEFAULT_SENDER: noreply@placement-portal.local
+  POSTGRES_HOST: postgres
   POSTGRES_DB: portal
   POSTGRES_USER: portal

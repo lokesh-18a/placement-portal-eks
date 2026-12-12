@@ -9,10 +9,12 @@ image:
     tag: local
   pullPolicy: IfNotPresent
 
-# Created outside the chart (scripts/create-secret.sh) so no secret ever lands in Git.
-# Keys: SECRET_KEY, POSTGRES_PASSWORD, DATABASE_URL, ADMIN_EMAIL, ADMIN_PASSWORD
+# Created from .env by scripts/create-secret.sh, so no secret ever lands in Git.
+# Holds SECRET_KEY, POSTGRES_PASSWORD, DATABASE_URL, ADMIN_*, MAIL_* (see .env.example).
 existingSecret: portal-secret
 
+# Non-secret defaults (in-cluster Mailpit). Pods load the ConfigMap first and the Secret second,
+# so any MAIL_* set in .env overrides these.
 config:
   MAIL_SERVER: mailpit
   MAIL_PORT: "1025"

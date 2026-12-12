@@ -14,7 +14,7 @@ spec:
       terminationGracePeriodSeconds: 60    # let Celery finish the current task on SIGTERM
       initContainers:
         # Wait for the broker the worker will ACTUALLY use ($REDIS_URL), not a hard-coded host
-        # (see JOURNAL: a wrong REDIS_URL passed this check when it pinged "redis").
+        # A hard-coded host would pass even when the worker's REDIS_URL is wrong.
         - name: wait-for-redis
           image: redis:7-alpine
           command: ["sh", "-c", "until redis-cli -u \"$REDIS_URL\" ping | grep -q PONG; do echo waiting for $REDIS_URL; sleep 2; done"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Small load generator for the HPA demo: concurrent logins (password hashing is CPU-bound).
 
-Usage: python scripts/load_test.py --url http://<alb> --password <admin pw> --seconds 180 --workers 20
+Usage: python scripts/load_test.py --url http://<alb> --seconds 180 --workers 20   (admin login from .env)
 Prints requests/s, error count and latency percentiles every 15 s.
 """
 import argparse
@@ -28,14 +28,33 @@ def worker(url, body, stop, lat, errs, lock):
             (lat if ok else errs).append(dt)
 
 
+def _from_env_file(key, path='.env'):
+    """Read KEY from the environment or .env, so passwords stay off the command line."""
+    import os
+    if os.environ.get(key):
+        return os.environ[key]
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                k, sep, v = line.strip().partition('=')
+                if sep and k == key:
+                    value = v
+        return value
+    except (OSError, NameError):
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--url', required=True)
-    ap.add_argument('--email', default='admin@institute.com')
-    ap.add_argument('--password', required=True)
+    ap.add_argument('--email', default=_from_env_file('ADMIN_EMAIL') or 'admin@institute.com')
+    ap.add_argument('--password', default=_from_env_file('ADMIN_PASSWORD'),
+                    help='default: ADMIN_PASSWORD from the environment or .env')
     ap.add_argument('--seconds', type=int, default=180)
     ap.add_argument('--workers', type=int, default=20)
     a = ap.parse_args()
+    if not a.password:
+        ap.error('no admin password: set ADMIN_PASSWORD in .env or pass --password')
 
     body = json.dumps({'email': a.email, 'password': a.password}).encode()
     stop, lock = threading.Event(), threading.Lock()
