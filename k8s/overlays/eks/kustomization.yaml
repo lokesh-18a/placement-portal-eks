@@ -1,10 +1,10 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../base]
-# scripts/push-ecr.sh rewrites these to <account>.dkr.ecr.<region>.amazonaws.com/... with `kustomize edit`
+# scripts/push-ecr.sh rewrites newName/newTag below after each push
 images:
-  - { name: placement-portal-api, newName: ECR_REGISTRY/placement-portal-api, newTag: latest }
-  - { name: placement-portal-frontend, newName: ECR_REGISTRY/placement-portal-frontend, newTag: latest }
+  - { name: placement-portal-api, newName: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-api, newTag: "60aee12" }
+  - { name: placement-portal-frontend, newName: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-frontend, newTag: "60aee12" }
 patches:
   - target: { kind: Service, name: frontend }
     patch: |

@@ -6,6 +6,11 @@ metadata:
   region: AWS_REGION
   tags: { project: placement-portal-eks }
 
+# Pin current behaviour: eksctl warns Auto Mode will become the default, which would drop the
+# managed node group and managed add-ons this setup depends on.
+autoModeConfig:
+  enabled: false
+
 iam:
   withOIDC: true            # needed for IRSA: EBS CSI driver, LB controller
 

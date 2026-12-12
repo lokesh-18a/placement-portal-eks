@@ -1,0 +1,6 @@
+Placement Portal deployed to namespace {{ .Release.Namespace }}.
+{{- if .Values.ingress.enabled }}
+ALB address: kubectl -n {{ .Release.Namespace }} get ingress portal -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+{{- else if eq .Values.frontend.service.type "NodePort" }}
+Portal: http://localhost:8080 (kind maps NodePort {{ .Values.frontend.service.nodePort }})
+{{- end }}

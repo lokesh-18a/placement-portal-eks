@@ -1,0 +1,8 @@
+# Local kind cluster: images loaded with `kind load`, frontend on NodePort 30080 -> localhost:8080
+api:
+  replicas: 1
+frontend:
+  replicas: 1
+  service:
+    type: NodePort
+    nodePort: 30080

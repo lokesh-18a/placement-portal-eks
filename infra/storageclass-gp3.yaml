@@ -1,0 +1,15 @@
+# gp3 via the EBS CSI driver: cheaper and faster baseline than gp2. WaitForFirstConsumer creates the
+# volume in the AZ where the pod is scheduled (an EBS volume can only attach in its own AZ).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+parameters:
+  type: gp3
+  encrypted: "true"

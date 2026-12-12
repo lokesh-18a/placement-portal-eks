@@ -1,0 +1,25 @@
+# Amazon EKS. The CI pipeline rewrites the two image tags on every merge to main.
+image:
+  api:
+    repository: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-api
+    tag: "0f43668"
+  frontend:
+    repository: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-frontend
+    tag: "0f43668"
+
+postgres:
+  storageClass: gp3
+uploads:
+  storageClass: gp3
+
+api:
+  hpa:
+    enabled: true
+
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'

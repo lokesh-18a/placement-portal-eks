@@ -1,69 +1,94 @@
-# Placement Portal Application
+# Placement Portal on AWS EKS
 
-A web-based placement management system that connects students, recruiters, and college administrators in one place. Students can browse and apply for placement drives, recruiters can post drives and manage applicants, and admins can oversee the entire placement process.
+A Flask + Vue placement portal (students, companies, admins) with Celery workers, Redis and
+PostgreSQL, deployed on **Amazon EKS** with a custom **Helm** chart, an **ALB Ingress**, a
+**GitHub Actions** pipeline (tests, Trivy scan, ECR push) and **Argo CD** GitOps.
 
-## How It Works
+The app itself comes from my [placement-portal](https://github.com/24f1001129/placement-portal)
+course project. This repo is about running it in production-like conditions: containers, Kubernetes,
+CI/CD and the problems that came up along the way.
 
-The portal has three types of users — **Students**, **Companies**, and **Admins**. Each gets their own dashboard after logging in.
+> **Build journal:** [docs/JOURNAL.md](docs/JOURNAL.md) records every problem I hit (symptom, cause,
+> fix, how I verified it) and why I chose what I chose.
 
-- **Students** sign up, fill in their profile (branch, CGPA, resume, etc.), and then browse available placement drives. They can apply to positions, track their application status, view scheduled interviews, and download offer letters if they get placed.
-- **Companies** register and create placement drives with one or more job positions. Once their drive is approved by an admin, students can start applying. Recruiters can then shortlist or reject applicants, schedule interviews with meeting links, and finally extend job offers to selected candidates.
-- **Admins** have full visibility. They approve or reject company-submitted drives, manage all user accounts, and view analytics charts that show placement statistics across the college.
+## Architecture
 
-Background tasks like sending emails, generating offer letter PDFs, and exporting data to CSV are handled asynchronously using Celery and Redis, so the main app stays fast and responsive.
+```mermaid
+flowchart LR
+  push["Merge to main"] --> gha["GitHub Actions<br/>ruff, pytest, build, Trivy"]
+  gha -->|"push image (OIDC role)"| ecr["Amazon ECR<br/>tag = commit SHA"]
+  gha -->|commit new tag| git["values-eks.yaml in Git"]
+  git -->|watched by| argo
+  users["Browser"] --> alb
+  subgraph eks["Amazon EKS (Helm chart)"]
+    argo["Argo CD"]
+    alb["ALB Ingress"] -->|"/auth /admin /company /student /uploads"| api["Flask API (gunicorn)<br/>probes, HPA"]
+    alb -->|"/"| fe["Nginx + Vue"]
+    api --> pg["PostgreSQL<br/>StatefulSet"]
+    api -->|enqueue| redis["Redis"]
+    redis --> worker["Celery worker"]
+    beat["Celery beat"] --> redis
+    worker --> pg
+    api & worker --> up["uploads PVC"]
+    pg --> ebs["EBS gp3 (CSI)"]
+  end
+```
 
-## Features
+GitHub Actions never talks to the cluster: it pushes images and commits the new tag; Argo CD pulls.
 
-- Role-based authentication (Student, Company, Admin) with session management
-- Student profile management with resume uploads (GitHub, LinkedIn, etc.)
-- Company placement drive creation with multiple positions per drive
-- Admin approval workflow for drives before they go live
-- Application tracking with status pipeline (Applied → Shortlisted → Interview → Placed)
-- Interview scheduling with date, time, location, and meeting link support
-- Automated offer letter PDF generation upon placement
-- Background task processing (emails, exports, PDFs) via Celery + Redis
-- Data export to CSV for recruiters
-- Analytics dashboards with Chart.js visualizations
-- Dark mode support across all dashboards
-- API response caching for better performance
-- Color-coded status badges and deadline-aware UI
+## What's here
 
-## Tech Stack
+| Path | What |
+| --- | --- |
+| `Dockerfile` | API/worker/beat image: multi-stage, non-root (UID 10001), OS patches at build time |
+| `docker/frontend/` | Nginx (unprivileged, mainline) serving the Vue app and proxying API paths |
+| `docker-compose.yml` | Full local stack incl. Mailpit (catches outgoing email) |
+| `k8s/` | Stage 1 plain manifests (kustomize base + kind/EKS overlays) |
+| `charts/placement-portal/` | Helm chart; `values-kind.yaml`, `values-eks.yaml` |
+| `infra/` | eksctl cluster config, gp3 StorageClass, GitHub OIDC role (CloudFormation) |
+| `deploy/argocd/` | Argo CD Application |
+| `.github/workflows/` | `ci.yml` (PRs), `deploy.yml` (main → ECR → Git tag bump) |
+| `scripts/` | `up.sh`, `down.sh`, `push-ecr.sh`, `install-addons.sh`, `kind-up.sh`, `smoke_test.py` |
 
-| Layer | Technology |
-|-------|-----------|
-| Backend | Python, Flask, SQLAlchemy ORM |
-| Frontend | Vue.js 3 (CDN), Bootstrap 5 |
-| Database | SQLite |
-| Task Queue | Celery with Redis as the message broker |
-| Charts | Chart.js |
-| PDF Generation | ReportLab |
-| Caching | Flask-Caching |
+## Design decisions (short version)
 
-## Getting Started
+- **Liveness vs readiness:** `/healthz` checks nothing but the process; `/readyz` checks Postgres
+  and Redis. A database blip takes pods out of rotation instead of restarting all of them.
+- **Schema init:** every API pod runs `flask init-db` as an init container, serialised with a
+  Postgres advisory lock (a real race I reproduced: 3 of 6 concurrent runs failed without it).
+- **Celery worker health:** an exec probe pings the worker over the broker, because "Running" ≠
+  "consuming" (I hit exactly that on the first kind deploy).
+- **Beat:** exactly one replica, `Recreate` strategy, so scheduled emails are never sent twice.
+- **Uploads:** one `UPLOAD_DIR` volume shared by API and worker. On EBS (ReadWriteOnce) they're
+  co-located by pod affinity; EFS or S3 is the production answer (see journal).
+- **Supply chain:** images tagged by commit SHA, scanned with Trivy (fixable HIGH/CRITICAL blocks the
+  release), pushed through a GitHub OIDC role restricted to `main` of this repo, with no stored AWS keys.
+- **Cost:** 2 × t3.medium, no NAT gateway, gp3 volumes, everything torn down by `scripts/down.sh`.
 
-1. Install dependencies:
-   ```shell
-   pip install -r requirements.txt
-   ```
-2. Start the Flask application:
-   ```shell
-   python app.py
-   ```
-3. Open a **new, second terminal** and start the Celery worker:
-   ```shell
-   celery -A celery_worker.celery worker --loglevel=info --pool=solo
-   ```
-4. Open a **third terminal** and start the Celery Beat scheduler:
-   ```shell
-   celery -A celery_worker.celery beat --loglevel=info
-   ```
-5. Open `http://localhost:5000` in your browser.
+## Run it
 
-## Future Scope
+**Local (compose):**
+```bash
+cp .env.example .env        # set passwords
+docker compose up -d --build
+python scripts/smoke_test.py --url http://localhost:8080 --admin-password <ADMIN_PASSWORD>
+# Mail inbox: http://localhost:8025
+```
 
-1. **Multi-Round Interview Pipelines** — Support staged hiring flows like Online Assessment → Technical Round → HR Round, instead of a single interview step.
-2. **Real-time Notifications** — Use WebSockets to instantly alert students when they get shortlisted, an interview is scheduled, or an offer is extended — no page refresh needed.
-3. **AI-based Resume Screening** — Let recruiters set keywords and auto-score applicants with a "Match %" so the best candidates float to the top.
-4. **Docker Containerization & CI/CD** — Package the entire app (Flask, Celery, Redis, DB) into Docker containers with automated GitHub Actions pipelines for testing and deployment.
-5. **Placement Prediction Analytics** — Use historical placement data (CGPA, branch, backlogs) to flag at-risk students early so the placement cell can provide targeted support.
+**Local Kubernetes (kind):** `ADMIN_PASSWORD=... bash scripts/kind-up.sh` → http://localhost:8080
+
+**EKS:**
+```bash
+bash scripts/up.sh                 # cluster, ~20 min
+bash scripts/install-addons.sh     # ALB controller + Argo CD
+bash scripts/create-secret.sh      # app secret (never in Git)
+kubectl apply -f deploy/argocd/application.yaml
+```
+
+**Teardown (stops all charges):** `bash scripts/down.sh`
+
+## Smoke test
+
+`scripts/smoke_test.py` walks the full flow through the public URL in 26 checks: company registers →
+admin approves → drive → student registers with a resume → applies → shortlisted → interview →
+offer-letter PDF → Celery CSV export → files downloaded through the shared volume.

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-config
+  labels: {{- include "portal.labels" . | nindent 4 }}
+data:
+  REDIS_URL: redis://redis:6379/0
+  UPLOAD_DIR: /data/uploads
+  AUTO_INIT_DB: "false"
+  POSTGRES_DB: {{ .Values.postgres.database | quote }}
+  POSTGRES_USER: {{ .Values.postgres.user | quote }}
+  {{- range $k, $v := .Values.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

@@ -1,0 +1,93 @@
+# Defaults. values-kind.yaml and values-eks.yaml override per environment.
+
+image:
+  api:
+    repository: placement-portal-api
+    tag: local
+  frontend:
+    repository: placement-portal-frontend
+    tag: local
+  pullPolicy: IfNotPresent
+
+# Created outside the chart (scripts/create-secret.sh) so no secret ever lands in Git.
+# Keys: SECRET_KEY, POSTGRES_PASSWORD, DATABASE_URL, ADMIN_EMAIL, ADMIN_PASSWORD
+existingSecret: portal-secret
+
+config:
+  MAIL_SERVER: mailpit
+  MAIL_PORT: "1025"
+  MAIL_USE_TLS: "false"
+  MAIL_DEFAULT_SENDER: noreply@placement-portal.local
+
+api:
+  replicas: 2
+  resources:
+    # Measured under load: ~0.3-0.45 cores per pod while hashing passwords. A 100m request made the
+    # HPA report 438% and let the scheduler pack pods onto a node that couldn't run them.
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  readinessPath: /readyz
+  livenessPath: /healthz
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 60
+
+worker:
+  replicas: 1
+  concurrency: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+beat:
+  resources:
+    requests: { cpu: 20m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+frontend:
+  replicas: 2
+  service:
+    type: ClusterIP        # NodePort on kind; ClusterIP behind the ALB Ingress on EKS
+    nodePort: null
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+postgres:
+  image: postgres:16-alpine
+  database: portal
+  user: portal
+  storage: 2Gi
+  storageClass: ""          # "" = cluster default
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+redis:
+  image: redis:7-alpine
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+mailpit:
+  enabled: true
+  image: axllent/mailpit:v1.21
+
+# Shared by API and worker (resumes, offer letters, CSV exports, reports).
+uploads:
+  size: 1Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  # With a ReadWriteOnce volume every pod that mounts it must be on the same node.
+  # true = required pod affinity between API and worker pods. Use false with a RWX class (EFS).
+  colocate: true
+
+ingress:
+  enabled: false
+  className: alb
+  annotations: {}
+  host: ""
+  # Paths owned by the Flask API; everything else goes to the frontend.
+  apiPaths: [/auth, /admin, /company, /student, /uploads, /healthz, /readyz]

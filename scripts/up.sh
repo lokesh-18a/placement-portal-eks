@@ -16,3 +16,6 @@ fi
 
 aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
 kubectl get nodes -o wide
+
+log "Cluster storage: gp3 StorageClass (default)"
+kubectl apply -f infra/storageclass-gp3.yaml

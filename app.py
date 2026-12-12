@@ -11,17 +11,33 @@ from backend.celery_app import celery_init_app
 from flask_compress import Compress
 
 
+INIT_DB_LOCK_ID = 727001  # any constant; identifies this app's schema-init lock in Postgres
+
+
 def init_db(app):
-    """Create tables and the first admin. Safe to run more than once."""
+    """Create tables and the first admin. Safe to run more than once, and concurrently.
+
+    Every API pod runs this as an init container. On PostgreSQL a session-level advisory lock
+    serialises them, so two replicas starting together can't both try CREATE TABLE or both
+    insert an admin. SQLite (local dev, tests) has a single writer anyway.
+    """
     with app.app_context():
-        db.create_all()
-        if not User.query.filter_by(role='ADMIN').first():
-            admin = User()
-            admin.email = app.config['ADMIN_EMAIL']
-            admin.password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'])
-            admin.role = 'ADMIN'
-            db.session.add(admin)
-            db.session.commit()
+        is_postgres = db.engine.dialect.name == 'postgresql'
+        with db.engine.connect() as lock_conn:
+            if is_postgres:
+                lock_conn.execute(text('SELECT pg_advisory_lock(:id)'), {'id': INIT_DB_LOCK_ID})
+            try:
+                db.create_all()
+                if not User.query.filter_by(role='ADMIN').first():
+                    admin = User()
+                    admin.email = app.config['ADMIN_EMAIL']
+                    admin.password_hash = generate_password_hash(app.config['ADMIN_PASSWORD'])
+                    admin.role = 'ADMIN'
+                    db.session.add(admin)
+                    db.session.commit()
+            finally:
+                if is_postgres:
+                    lock_conn.execute(text('SELECT pg_advisory_unlock(:id)'), {'id': INIT_DB_LOCK_ID})
 
 
 def create_app():

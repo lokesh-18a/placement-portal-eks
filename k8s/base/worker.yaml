@@ -13,10 +13,13 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
       terminationGracePeriodSeconds: 60    # let Celery finish the current task on SIGTERM
       initContainers:
-        # Start consuming only once the broker answers (see JOURNAL: worker hung after a startup race).
+        # Wait for the broker the worker will ACTUALLY use ($REDIS_URL), not a hard-coded host
+        # (see JOURNAL: a wrong REDIS_URL passed this check when it pinged "redis").
         - name: wait-for-redis
           image: redis:7-alpine
-          command: ["sh", "-c", "until redis-cli -h redis ping | grep -q PONG; do echo waiting for redis; sleep 2; done"]
+          command: ["sh", "-c", "until redis-cli -u \"$REDIS_URL\" ping | grep -q PONG; do echo waiting for $REDIS_URL; sleep 2; done"]
+          envFrom:
+            - configMapRef: { name: portal-config }
       containers:
         - name: worker
           image: placement-portal-api
@@ -24,6 +27,14 @@ spec:
           envFrom:
             - configMapRef: { name: portal-config }
             - secretRef: { name: portal-secret }
+          # Readiness gates the rollout: a new worker that can't reach the broker never becomes Ready,
+          # so the old one keeps consuming instead of being replaced by a broken one.
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "celery -A celery_worker.celery inspect ping -d celery@$HOSTNAME --timeout 10"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 20
           # A hung worker looks "Running" but consumes nothing; ping it over the broker instead.
           livenessProbe:
             exec:

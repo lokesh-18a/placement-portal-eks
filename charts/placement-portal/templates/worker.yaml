@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels: {{- include "portal.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels: { app: worker }
+  template:
+    metadata:
+      labels: { app: worker, portal.io/uploads: "true" }
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      terminationGracePeriodSeconds: 60
+      {{- include "portal.uploadsAffinity" . | nindent 6 }}
+      initContainers:
+        {{- include "portal.waitFor" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "portal.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["celery", "-A", "celery_worker.celery", "worker", "--loglevel=info", "--concurrency={{ .Values.worker.concurrency }}"]
+          {{- include "portal.env" . | nindent 10 }}
+          readinessProbe:   # gates rollouts: a worker that can't reach the broker never replaces a good one
+            exec:
+              command: ["sh", "-c", "celery -A celery_worker.celery inspect ping -d celery@$HOSTNAME --timeout 10"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 20
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "celery -A celery_worker.celery inspect ping -d celery@$HOSTNAME --timeout 10"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 20
+            failureThreshold: 3
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - { name: uploads, mountPath: /data/uploads }
+      volumes:
+        {{- include "portal.uploadsVolume" . | nindent 8 }}
+---
+# Exactly one beat, ever: two would send every scheduled email twice.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beat
+  labels: {{- include "portal.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: beat }
+  template:
+    metadata:
+      labels: { app: beat }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      initContainers:
+        {{- include "portal.waitFor" . | nindent 8 }}
+      containers:
+        - name: beat
+          image: {{ include "portal.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["celery", "-A", "celery_worker.celery", "beat", "--loglevel=info", "--schedule", "/tmp/celerybeat-schedule"]
+          {{- include "portal.env" . | nindent 10 }}
+          resources: {{- toYaml .Values.beat.resources | nindent 12 }}
