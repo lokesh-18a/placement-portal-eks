@@ -69,6 +69,7 @@ postgres:
 
 redis:
   image: redis:7-alpine
+  exporterImage: oliver006/redis_exporter:v1.99.0
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
@@ -76,6 +77,15 @@ redis:
 mailpit:
   enabled: true
   image: axllent/mailpit:v1.21
+
+# ServiceMonitors, SLO/alert rules and the Grafana dashboard. Needs the Prometheus Operator CRDs,
+# so enable only after scripts/install-monitoring.sh has run on the cluster.
+monitoring:
+  enabled: false
+  slo:
+    availabilityTarget: 0.99     # 99% of API requests are not 5xx
+  queueBacklogThreshold: 20      # Celery tasks waiting
+  latencyP95Seconds: 2.5
 
 # Shared by API and worker (resumes, offer letters, CSV exports, reports).
 uploads:

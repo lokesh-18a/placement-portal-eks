@@ -58,7 +58,8 @@ GitHub Actions never talks to the cluster: it pushes images and commits the new 
 | `infra/` | eksctl cluster config, gp3 StorageClass, GitHub OIDC role (CloudFormation) |
 | `deploy/argocd/` | Argo CD Application |
 | `.github/workflows/` | `ci.yml` (PRs), `deploy.yml` (main → ECR → Git tag bump) |
-| `scripts/` | `up.sh`, `down.sh`, `push-ecr.sh`, `install-addons.sh`, `kind-up.sh`, `smoke_test.py` |
+| `monitoring/` | kube-prometheus-stack values (Prometheus, Alertmanager → Mailpit, Grafana) |
+| `scripts/` | `up.sh`, `down.sh`, `push-ecr.sh`, `install-addons.sh`, `install-monitoring.sh`, `init-env.sh`, `create-secret.sh`, `kind-up.sh`, `smoke_test.py`, `load_test.py`, `healthcheck.sh` |
 
 ## Design decisions (short version)
 
@@ -94,6 +95,34 @@ any change: it rotates the live Postgres password (`ALTER USER`) when `POSTGRES_
 restarts the pods that read the Secret, and applies `ADMIN_EMAIL`/`ADMIN_PASSWORD` to the existing
 admin (`flask set-admin-password`).
 
+**Admin access:** there is no default admin password in the code; without `ADMIN_PASSWORD` no admin
+account is created. `ADMIN_ALLOWED_IPS` limits admin sign-in *and* every admin endpoint to listed
+IPs/CIDRs. The client IP is taken from `X-Forwarded-For` after exactly `TRUSTED_PROXY_HOPS` proxies
+(1: the ALB appends the real address), so a forged header is ignored.
+
+## Demo data
+
+```bash
+kubectl -n placement-portal exec deploy/api -c api -- flask --app app seed-demo-data    # idempotent
+kubectl -n placement-portal exec deploy/api -c api -- flask --app app purge-test-data   # after smoke tests
+```
+
+The seed creates four fictional companies, their drives and eight students with applications at every
+stage (applied, shortlisted, interview, placed with an offer-letter PDF, rejected). Demo accounts get
+random, unstored passwords, so the admin is the only account anyone can sign in with.
+
+## Monitoring
+
+| Signal | Source | Alert |
+| --- | --- | --- |
+| Request rate, 5xx ratio, latency by route | `prometheus-flask-exporter` on a separate port (9100, never routed by the Ingress) | Error-budget burn: fast (14.4× over 1h and 5m) and slow (6× over 6h and 30m) for a 99% SLO; p95 > 2.5 s |
+| Celery backlog | `redis_exporter` sidecar: length of the `celery` list | > 20 queued tasks for 5 min |
+| Worker / API availability, restarts | kube-state-metrics, `up` | No worker for 3 min; no API target for 3 min; > 2 restarts in 15 min |
+| CPU and memory per pod, nodes | cAdvisor, node-exporter | kube-prometheus-stack defaults |
+
+Alerts go from Alertmanager to the in-cluster Mailpit inbox. The Grafana dashboard (`Placement Portal`)
+is shipped in the Helm chart, so Argo CD deploys it with the app.
+
 ## Run it
 
 **Local (compose):**
@@ -113,6 +142,16 @@ bash scripts/create-secret.sh      # .env -> portal-secret
 kubectl apply -f deploy/argocd/application.yaml
 ```
 
+**Monitoring:**
+```bash
+bash scripts/install-monitoring.sh   # kube-prometheus-stack in the "monitoring" namespace
+# then set monitoring.enabled: true in charts/placement-portal/values-eks.yaml and push
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80   # dashboard "Placement Portal"
+```
+
+**Health check from anywhere:** `bash scripts/healthcheck.sh http://<alb>/readyz` (retries with back-off,
+exit code 1 if it never turns healthy).
+
 **Teardown (stops all charges):** `bash scripts/down.sh`
 
 **Tests:** `pip install -r requirements.txt && pytest -q && ruff check .`
@@ -123,10 +162,12 @@ kubectl apply -f deploy/argocd/application.yaml
 2. Managed Postgres (RDS Multi-AZ) and ElastiCache instead of single in-cluster pods.
 3. HTTPS: ACM certificate on the ALB, HTTP → HTTPS redirect.
 4. Private subnets + NAT for nodes; Argo CD webhook instead of 3-minute polling.
-5. Metrics and an SLO (kube-prometheus-stack, alert on queue depth and `/api` error rate): stage 4.
+5. Real alert routing (PagerDuty or Slack) instead of a Mailpit inbox; Prometheus on a persistent volume.
 
 ## Smoke test
 
 `scripts/smoke_test.py` walks the full flow through the public URL in 26 checks: company registers →
 admin approves → drive → student registers with a resume → applies → shortlisted → interview →
 offer-letter PDF → Celery CSV export → files downloaded through the shared volume.
+
+It creates uniquely named test accounts, so run `flask --app app purge-test-data` (see Demo data) afterwards to keep the portal tidy.

@@ -2,10 +2,14 @@ apiVersion: v1
 kind: Service
 metadata:
   name: redis
-  labels: {{- include "portal.labels" . | nindent 4 }}
+  labels:
+    app: redis
+    {{- include "portal.labels" . | nindent 4 }}
 spec:
   selector: { app: redis }
-  ports: [{ port: 6379, name: redis }]
+  ports:
+    - { port: 6379, name: redis }
+    - { port: 9121, name: metrics }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -28,3 +32,14 @@ spec:
             exec: { command: ["redis-cli", "ping"] }
             periodSeconds: 5
           resources: {{- toYaml .Values.redis.resources | nindent 12 }}
+        # Exposes Redis stats plus the length of the Celery queue (list "celery" in db 0) as
+        # redis_key_size{key="celery"}: the backlog metric the alerts use.
+        - name: redis-exporter
+          image: {{ .Values.redis.exporterImage }}
+          env:
+            - { name: REDIS_ADDR, value: "redis://localhost:6379" }
+            - { name: REDIS_EXPORTER_CHECK_SINGLE_KEYS, value: "db0=celery" }
+          ports: [{ containerPort: 9121, name: metrics }]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }

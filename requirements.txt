@@ -12,6 +12,7 @@ SQLAlchemy==2.0.51
 Werkzeug==3.1.8
 psycopg2-binary==2.9.10
 gunicorn==23.0.0
+prometheus-flask-exporter==0.23.2
 
 # Tests and lint (CI)
 pytest==8.3.4

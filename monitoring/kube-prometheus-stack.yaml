@@ -1,0 +1,84 @@
+# kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana, kube-state-metrics,
+# node-exporter) sized for a small EKS cluster. Installed by scripts/install-monitoring.sh.
+
+# EKS runs the control plane for us: these endpoints aren't scrapeable, so don't alert on them.
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+
+prometheus:
+  prometheusSpec:
+    retention: 3d              # demo cluster: in-pod storage, no EBS volume to manage
+    scrapeInterval: 30s
+    # Pick up ServiceMonitors and rules from any namespace, not only ones labelled for this release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1Gi }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+  # Alerts are emailed to the in-cluster Mailpit inbox (no real SMTP credentials needed).
+  config:
+    global:
+      smtp_smarthost: mailpit.placement-portal.svc.cluster.local:1025
+      smtp_from: alertmanager@placement-portal.local
+      smtp_require_tls: false
+    route:
+      receiver: email
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - receiver: "null"
+          matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
+    receivers:
+      - name: "null"
+      - name: email
+        email_configs:
+          - to: oncall@placement-portal.local
+            send_resolved: true
+
+grafana:
+  admin:
+    existingSecret: grafana-admin     # created from GRAFANA_ADMIN_PASSWORD in .env
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence: { enabled: false }     # dashboards come from ConfigMaps, nothing to keep
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL            # finds the app's dashboard in placement-portal
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
+prometheusOperator:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }

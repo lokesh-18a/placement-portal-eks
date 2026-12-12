@@ -37,6 +37,8 @@ jobs:
       - run: pip install -r requirements.txt
       - run: ruff check .
       - run: pytest -q
+      - name: Helm chart renders cleanly
+        run: bash scripts/check-chart.sh
 
   release:
     needs: test

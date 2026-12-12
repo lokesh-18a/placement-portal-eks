@@ -23,8 +23,7 @@ RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
 COPY --chown=app:app . .
 RUN mkdir -p /data/uploads && chown -R app:app /data
 USER 10001
-EXPOSE 8000
+EXPOSE 8000 9100
 # Worker: celery -A celery_worker.celery worker --loglevel=info
 # Beat:   celery -A celery_worker.celery beat --loglevel=info --schedule /tmp/celerybeat-schedule
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--threads", "4", \
-     "--timeout", "60", "--graceful-timeout", "20", "--access-logfile", "-", "app:app"]
+CMD ["gunicorn", "-c", "gunicorn.conf.py", "app:app"]

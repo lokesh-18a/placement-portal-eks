@@ -1,0 +1,116 @@
+{{- if .Values.monitoring.enabled }}
+{{- $ns := .Release.Namespace }}
+{{- $req := printf "flask_http_request_duration_seconds_count{namespace=\"%s\",job=\"api\"}" $ns }}
+{{- $budget := printf "(1 - %v)" .Values.monitoring.slo.availabilityTarget }}
+# Prometheus scrapes the API's gunicorn metrics port and the Redis exporter sidecar.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api
+  labels: {{- include "portal.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app: api }
+  endpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: redis
+  labels: {{- include "portal.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app: redis }
+  endpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: placement-portal
+  labels: {{- include "portal.labels" . | nindent 4 }}
+spec:
+  groups:
+    # SLI: share of API requests that are not 5xx, recorded over several windows.
+    - name: portal-sli
+      rules:
+        {{- range $w := list "5m" "30m" "1h" "6h" "1d" }}
+        - record: portal:api_error_ratio:rate{{ $w }}
+          expr: |
+            sum by (namespace) (rate({{ $req | replace "}" ",status=~\"5..\"}" }}[{{ $w }}]))
+            /
+            sum by (namespace) (rate({{ $req }}[{{ $w }}]))
+        {{- end }}
+    - name: portal-alerts
+      rules:
+        # Multi-window burn-rate alerts (Google SRE workbook): fast burn pages, slow burn warns.
+        - alert: PortalErrorBudgetFastBurn
+          expr: |
+            portal:api_error_ratio:rate1h{namespace="{{ $ns }}"} > (14.4 * {{ $budget }})
+            and portal:api_error_ratio:rate5m{namespace="{{ $ns }}"} > (14.4 * {{ $budget }})
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: API is burning its error budget 14x too fast
+            description: 'More than {{ "{{" }} $value | humanizePercentage {{ "}}" }} of API requests failed over the last hour. At this rate a 30-day budget is gone in about 2 days.'
+        - alert: PortalErrorBudgetSlowBurn
+          expr: |
+            portal:api_error_ratio:rate6h{namespace="{{ $ns }}"} > (6 * {{ $budget }})
+            and portal:api_error_ratio:rate30m{namespace="{{ $ns }}"} > (6 * {{ $budget }})
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: API error rate is eating the error budget
+            description: 'Error ratio over 6h is {{ "{{" }} $value | humanizePercentage {{ "}}" }}.'
+        - alert: PortalHighLatency
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(flask_http_request_duration_seconds_bucket{namespace="{{ $ns }}",job="api"}[5m])))
+            > {{ .Values.monitoring.latencyP95Seconds }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: API p95 latency is above {{ .Values.monitoring.latencyP95Seconds }}s
+            description: 'p95 is {{ "{{" }} $value | humanizeDuration {{ "}}" }}. Check CPU on the API node and the HPA.'
+        - alert: PortalCeleryBacklog
+          expr: max(redis_key_size{namespace="{{ $ns }}",key="celery"}) > {{ .Values.monitoring.queueBacklogThreshold }}
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: Background jobs are piling up
+            description: '{{ "{{" }} $value {{ "}}" }} Celery tasks are waiting. Emails and exports are delayed: check the worker logs and its connection to Redis.'
+        - alert: PortalWorkerUnavailable
+          expr: kube_deployment_status_replicas_available{namespace="{{ $ns }}",deployment="worker"} < 1
+          for: 3m
+          labels: { severity: critical }
+          annotations:
+            summary: No Celery worker is available
+            description: Emails, CSV exports and reports are not being processed.
+        - alert: PortalApiDown
+          expr: (sum(up{namespace="{{ $ns }}",job="api"}) or vector(0)) == 0
+          for: 3m
+          labels: { severity: critical }
+          annotations:
+            summary: No API pod is being scraped
+            description: Every API metrics endpoint is down, or no API pod is running.
+        - alert: PortalPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}"}[15m]) > 2
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{" }} $labels.pod {{ "}}" }} restarted more than twice in 15 minutes'
+            description: Look at kubectl describe pod and the previous container's logs (kubectl logs --previous).
+---
+# Picked up by the Grafana sidecar (label grafana_dashboard=1, searched in all namespaces).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: placement-portal-dashboard
+  labels:
+    grafana_dashboard: "1"
+    {{- include "portal.labels" . | nindent 4 }}
+data:
+  placement-portal.json: |-
+{{ .Files.Get "dashboards/portal.json" | indent 4 }}
+{{- end }}

@@ -26,6 +26,8 @@ jobs:
         run: ruff check .
       - name: Unit tests
         run: pytest -q
+      - name: Helm chart renders cleanly
+        run: bash scripts/check-chart.sh
 
   build:
     # Build both images without pushing, so a broken Dockerfile fails the PR, not the deploy.
