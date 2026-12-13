@@ -1,16 +1,24 @@
 name: deploy
 
-# On every merge to main: test, build, scan, push to ECR tagged with the commit SHA, then commit the
-# new tag into the Helm values. Argo CD sees that commit and syncs the cluster.
-# This workflow never talks to the Kubernetes API.
+# When code that goes INTO the images changes on main: test, build, scan, push to ECR tagged with the
+# commit SHA, then commit the new tag into the Helm values. Argo CD sees that commit and syncs.
+# The tag commit is the release record: Argo CD only watches Git, so this is how it learns about a new
+# image. Chart, infra, script and docs changes need no new image (Argo CD applies the chart straight
+# from Git), so they don't trigger a build or a tag commit. This workflow never talks to the K8s API.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
-      - "charts/placement-portal/values-eks.yaml"   # our own tag-bump commits
-  workflow_dispatch:
+    paths:
+      - "app.py"
+      - "celery_worker.py"
+      - "gunicorn.conf.py"
+      - "requirements.txt"
+      - "backend/**"
+      - "frontend/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker/**"
+  workflow_dispatch:   # rebuild by hand, e.g. to pick up base-image security fixes
 
 permissions:
   contents: write   # commit the tag bump

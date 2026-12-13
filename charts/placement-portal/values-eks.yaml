@@ -2,10 +2,10 @@
 image:
   api:
     repository: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-api
-    tag: "1a8375b"
+    tag: "d9a8139"
   frontend:
     repository: 694226982869.dkr.ecr.ap-south-2.amazonaws.com/placement-portal-frontend
-    tag: "1a8375b"
+    tag: "d9a8139"
 
 postgres:
   storageClass: gp3
@@ -23,3 +23,8 @@ ingress:
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+
+# kube-prometheus-stack is installed (scripts/install-monitoring.sh): ship ServiceMonitors,
+# SLO/alert rules and the Grafana dashboard with the app.
+monitoring:
+  enabled: true

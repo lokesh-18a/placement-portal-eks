@@ -21,7 +21,7 @@ vpc:
 managedNodeGroups:
   - name: ng-1
     instanceType: t3.medium # 17 pods per node with the VPC CNI; t3.small (11) is too tight
-    desiredCapacity: 2
+    desiredCapacity: 3   # third node added for the monitoring stack
     minSize: 1
     maxSize: 3
     volumeSize: 20

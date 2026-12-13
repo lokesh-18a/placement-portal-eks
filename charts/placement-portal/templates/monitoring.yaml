@@ -39,8 +39,14 @@ spec:
       rules:
         {{- range $w := list "5m" "30m" "1h" "6h" "1d" }}
         - record: portal:api_error_ratio:rate{{ $w }}
+          # "or ... * 0": with no 5xx series at all the numerator would be empty, making the ratio
+          # "no data" exactly when the service is healthiest. This makes it a real 0.
           expr: |
-            sum by (namespace) (rate({{ $req | replace "}" ",status=~\"5..\"}" }}[{{ $w }}]))
+            (
+              sum by (namespace) (rate({{ $req | replace "}" ",status=~\"5..\"}" }}[{{ $w }}]))
+              or
+              sum by (namespace) (rate({{ $req }}[{{ $w }}])) * 0
+            )
             /
             sum by (namespace) (rate({{ $req }}[{{ $w }}]))
         {{- end }}
