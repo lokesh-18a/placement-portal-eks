@@ -59,7 +59,7 @@ GitHub Actions never talks to the cluster: it pushes images and commits the new 
 | `deploy/argocd/` | Argo CD Application |
 | `.github/workflows/` | `ci.yml` (PRs), `deploy.yml` (main → ECR → Git tag bump) |
 | `monitoring/` | kube-prometheus-stack values (Prometheus, Alertmanager → Mailpit, Grafana) |
-| `scripts/` | `up.sh`, `down.sh`, `push-ecr.sh`, `install-addons.sh`, `install-monitoring.sh`, `init-env.sh`, `create-secret.sh`, `kind-up.sh`, `smoke_test.py`, `load_test.py`, `healthcheck.sh` |
+| `scripts/` | `up.sh`, `down.sh`, `push-ecr.sh`, `install-addons.sh`, `install-monitoring.sh`, `pause.sh`, `resume.sh`, `init-env.sh`, `create-secret.sh`, `kind-up.sh`, `smoke_test.py`, `load_test.py`, `healthcheck.sh` |
 
 ## Design decisions (short version)
 
@@ -151,6 +151,10 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80   #
 
 **Health check from anywhere:** `bash scripts/healthcheck.sh http://<alb>/readyz` (retries with back-off,
 exit code 1 if it never turns healthy).
+
+**Pause and resume (keeps everything):** `bash scripts/pause.sh` scales the nodes to 0 (only the
+control plane, ALB and small volumes keep billing); `bash scripts/resume.sh` brings 3 nodes back and
+waits until the portal answers. Argo CD restores every workload on its own.
 
 **Teardown (stops all charges):** `bash scripts/down.sh`
 
